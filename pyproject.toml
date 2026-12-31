@@ -3,17 +3,19 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sglang-xing4-0-plugin"
-version = "0.1.0"
-description = "Out-of-tree XingChen Xing4_0 (Xing4.0-29B-A4B) support for SGLang"
+name = "sglang-xing4-plugin"
+version = "0.2.0"
+description = "Out-of-tree XingChen Xing4 family support for SGLang"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 # Deliberately no dependency on sglang: install into an existing sglang
-# environment (see TESTED_SGLANG in src/sglang_xing4_0_plugin/__init__.py).
+# environment (see TESTED_SGLANG in each version module).
 
 [project.entry-points."sglang.srt.plugins"]
-xing4_0 = "sglang_xing4_0_plugin:register"
+xing4_0 = "sglang_xing4_plugin.xing4_0:register"
+xing4_1_preview = "sglang_xing4_plugin.xing4_1.preview:register"
+xing4_1_flash = "sglang_xing4_plugin.xing4_1.flash:register"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["sglang_xing4_0_plugin*"]
+include = ["sglang_xing4_plugin*"]

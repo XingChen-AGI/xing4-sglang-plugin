@@ -31,7 +31,7 @@ def install() -> list[str]:
     """Register the arg-group compat items; returns installed item names."""
     from sglang.srt.plugins.hook_registry import HookRegistry, HookType
 
-    from sglang_xing4_0_plugin.compat import compat_enabled
+    from sglang_xing4_plugin.xing4_0.compat import compat_enabled
 
     installed: list[str] = []
 

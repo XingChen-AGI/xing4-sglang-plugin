@@ -45,7 +45,7 @@ def install() -> list[str]:
     """Register the vendored mhc_pre REPLACE; returns installed item names."""
     from sglang.srt.plugins.hook_registry import HookRegistry, HookType
 
-    from sglang_xing4_0_plugin.compat import compat_enabled
+    from sglang_xing4_plugin.xing4_0.compat import compat_enabled
 
     if not compat_enabled("MHC_PRE"):
         return []

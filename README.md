@@ -1,25 +1,47 @@
-# SGLang Xing4_0 Plugin
+# SGLang Xing4 Plugin
+
+[English](README.md) | [简体中文](README_ZH.md)
 
 > This document targets Linux systems and Bash-compatible shells.
 
-This package provides XingChen-Xing4_0 (e.g. `XingChen-AGI/Xing4.0-29B-A4B`)
-support for [SGLang](https://github.com/sgl-project/sglang) as an out-of-tree
-plugin. It enables loading and serving Xing4_0 models **without modifying the
-SGLang source tree**. The plugin registers:
+This package provides XingChen Xing4 family support for
+[SGLang](https://github.com/sgl-project/sglang) as an out-of-tree plugin. It
+enables loading and serving Xing4 checkpoints **without modifying the SGLang
+source tree**. Each model version registers through its own
+`sglang.srt.plugins` entry point:
 
-- `Xing4_0ForCausalLM`, the Xing4_0 model implementation;
-- the `xing4_0` Transformers configuration (`model_type: "xing4_0"`);
-- the `xing4_0` reasoning parser (think-block extraction);
-- the `xing4_0` tool-call parser (JSON, name+JSON and tag-based calls);
-- EAGLE / NextN speculative decoding, defaulting the draft model
-  path to the target checkpoint (Xing4_0 bundles its MTP head);
-- MLA-attention + MoE routing recognition via the compat hooks.
+| Entry point | Checkpoints | Model implementation | Parser names |
+|---|---|---|---|
+| `xing4_0` | `Xing4_0ForCausalLM` (`model_type: "xing4_0"`) | vendored `Xing4_0ForCausalLM` (in-tree on current SGLang; plugin stands down) | `xing4_0` |
+| `xing4_1_preview` | `Xing4.1-Preview` (`model_type: "Xing4.1-Preview"`) | reuses SGLang's in-tree MLA + DSA model implementation | `xing4_1_preview`, `xing4_0` |
+| `xing4_1_flash` | Xing4.1-Flash (`model_type: "xing4_1_flash"`, `Xing4_1FlashForCausalLM`) | reuses SGLang's in-tree MLA + DSA model implementation (config normalized to the in-tree architecture, including shared-indexer support) | `xing4_1_flash`, `xing4_0` |
 
-The implementation is vendored from SGLang PR
-[#39793](https://github.com/sgl-project/sglang/pull/39793) (branch
-`support_xing4_0`, baseline commit `aa737beda5`) and targets SGLang 0.5.x. It
-does not ship custom CUDA kernels; it reuses SGLang's existing MLA / MoE /
-DeepGEMM / FlashInfer runtime.
+All versions share the Xing-family reasoning parser (think-block extraction)
+and tool-call parser (JSON, name+JSON and tag-based calls) in
+`sglang_xing4_plugin.parsers`. `xing4_0` is the stable family parser name and
+works for every version; version-specific names are also registered.
+
+The Xing4_0 implementation originates from SGLang PR
+[#39793](https://github.com/sgl-project/sglang/pull/39793) and is synced with
+the current SGLang `main` tree. It does not ship custom CUDA kernels; it reuses
+SGLang's existing MLA / MoE / mHC / DeepGEMM / FlashInfer runtime.
+
+## Xing4_0 model capabilities
+
+Xing4_0 features MLA (Multi-head Latent Attention), a MoE (Mixture-of-Experts)
+block, an optional DSA indexer, and replaces the standard residual connection
+with Manifold-constrained Hyper-Connections (mHC): the residual stream is
+expanded into `hc_mult` parallel streams that are mixed by input-dependent,
+doubly-stochastic matrices produced by a Sinkhorn-Knopp projection.
+
+Notes:
+
+- mHC mode (`hc_mult > 1`) requires `bfloat16` and does not support pipeline
+  parallelism yet; the plugin raises a clear error otherwise.
+- Both DSA (`index_topk`/`index_n_heads` present) and non-DSA variants are
+  supported.
+- Older configs describing RoPE through `rope_scaling` are converted
+  automatically.
 
 ## Install
 
@@ -32,7 +54,7 @@ pip install -e . --no-deps
 ```
 
 `--no-deps` prevents the plugin from replacing the SGLang installation already
-selected for the environment. Verify that the entry point is visible to the
+selected for the environment. Verify that the entry points are visible to the
 interpreter used to launch SGLang:
 
 ```bash
@@ -43,7 +65,9 @@ print([(e.name, e.value) for e in entry_points(group='sglang.srt.plugins')])"
 The output should include:
 
 ```
-('xing4_0', 'sglang_xing4_0_plugin:register')
+('xing4_0', 'sglang_xing4_plugin.xing4_0:register')
+('xing4_1_preview', 'sglang_xing4_plugin.xing4_1.preview:register')
+('xing4_1_flash', 'sglang_xing4_plugin.xing4_1.flash:register')
 ```
 
 Adding `src/` to `PYTHONPATH` alone is **not** sufficient for normal plugin
@@ -51,38 +75,42 @@ discovery because entry points come from installed package metadata.
 
 ## Usage
 
-Start the OpenAI-compatible server:
+Complete example (using Xing4.1-Flash; for Xing4_0 or Xing4.1-Preview, only
+change `MODEL_PATH` and `--served-model-name`):
 
 ```bash
+MODEL_PATH=/path/to/xing4.1-flash
+
 export FLASHINFER_DISABLE_VERSION_CHECK=1
 
-sglang serve /path/to/xing4_0-model \
+sglang serve "${MODEL_PATH}" \
+  --served-model-name xing4_1_flash \
   --trust-remote-code \
-  --tp-size 2 \
-  --context-length 262144
-```
-
-Reasoning extraction (think blocks):
-
-```bash
-sglang serve /path/to/xing4_0-model \
-  --trust-remote-code \
-  --reasoning-parser xing4_0
-```
-
-Tool calling:
-
-```bash
-sglang serve /path/to/xing4_0-model \
-  --trust-remote-code \
+  --tp-size 8 \
+  --context-length 262144 \
+  --reasoning-parser xing4_0 \
   --tool-call-parser xing4_0 \
-  --chat-template /path/to/chat_template.jinja
+  --host 0.0.0.0 \
+  --port 30000
 ```
+
+Notes:
+
+- `xing4_0` is the stable family parser name accepted by all three entry
+  points; `xing4_1_preview` / `xing4_1_flash` are also valid.
+- Add `--chat-template /path/to/chat_template.jinja` to override the
+  checkpoint's template.
+- Thinking is controlled by the chat template's `enable_thinking` parameter;
+  Xing4 templates default to enabled. Clients can pass
+  `extra_body={"chat_template_kwargs": {"enable_thinking": False}}` to disable
+  it.
+- Adjust `--tp-size`, `--context-length`, and other serving knobs for your
+  hardware.
 
 EAGLE speculative decoding (fully automatic — set only `speculative-algorithm`):
 
 ```bash
-sglang serve /path/to/xing4_0-model \
+sglang serve /path/to/xing4-model \
   --trust-remote-code \
   --speculative-algorithm EAGLE
 ```
@@ -92,9 +120,9 @@ sglang serve /path/to/xing4_0-model \
 > (`--speculative-adaptive`). Setting only two of the three triggers an
 > `AssertionError`.
 
-If SGLang already provides `Xing4_0ForCausalLM` in tree, the plugin logs a
-stand-down message and leaves the in-tree implementation active. To
-explicitly use the vendored implementation:
+If SGLang already provides `Xing4_0ForCausalLM` in tree, the `xing4_0` entry
+point logs a stand-down message and leaves the in-tree implementation active.
+To explicitly use the vendored implementation:
 
 ```bash
 XING4_0_PLUGIN_OVERRIDE=1 sglang serve /path/to/xing4_0-model ...
@@ -113,7 +141,7 @@ output therefore looks like:
 
 Tool calls are emitted inside the model's tool-call sentinel tags
 (`<tool_call>` ... `</tool_call>`, exposed as `TOOL_START_TOKEN` /
-`TOOL_END_TOKEN` in `sglang_xing4_0_plugin.xing4_0_tool_parser`). Three payload
+`TOOL_END_TOKEN` in `sglang_xing4_plugin.parsers.tool_call`). Three payload
 forms are recognized:
 
 1. JSON: `{"name": "func", "arguments": {...}}`
@@ -129,71 +157,85 @@ func
 
 Values declared as integer / number / boolean / JSON in the tool schema are
 converted to their JSON types; string-typed values are kept verbatim.
+Unknown tool calls are skipped by default; set
+`SGLANG_FORWARD_UNKNOWN_TOOLS=1` to forward them instead.
 
-## Plugin loading
+## Plugin loading and allowlists
 
-SGLang 0.5.x loads plugins automatically at three process boundaries (the CLI
-entry point, the engine launcher, and the scheduler subprocess). The entry
-point group is `sglang.srt.plugins`. SGLang does not currently expose an
-allowlist env var for this group; set `PYTHONPATH` or uninstall the plugin
-if you need to suppress it.
+General plugins are loaded automatically by SGLang unless `SGLANG_PLUGINS` is
+set as an allowlist. Use the entry-point name for the checkpoint family you
+serve (`xing4_0`, `xing4_1_preview` or `xing4_1_flash`):
+
+```bash
+SGLANG_PLUGINS=xing4_1_flash sglang serve /path/to/xing4.1-flash ...
+```
 
 ## Compatibility and maintenance
 
-The vendored model imports SGLang's internal runtime-layer APIs. The
-`TESTED_SGLANG` value in `src/sglang_xing4_0_plugin/__init__.py` records the
-tested revision (`aa737beda5` / 0.5.22). When upgrading SGLang, re-run the
-tests and check for drift.
+The vendored Xing4_0 model imports SGLang's internal runtime-layer APIs. The
+`TESTED_SGLANG` value in each version module records the tested revision. When
+upgrading SGLang, re-run the tests and check for drift.
 
-Beyond the model class, the upstream PR#39793 touches several SGLang internals
+Beyond the model class, upstream PR#39793 touched several SGLang internals
 (frozenset architecture lists, `ModelConfig` draft remapping, the `mhc_pre`
-split-k kernel, and the EAGLE draft path auto-default). These are replicated
-as lazy, idempotent `HookRegistry` hooks under `sglang_xing4_0_plugin.compat`.
+split-k kernel, and the EAGLE draft path auto-default). These remain as lazy,
+idempotent `HookRegistry` hooks under `sglang_xing4_plugin.xing4_0.compat`.
 Every item is safe to install on an already-patched build and can be killed
 individually with `XING4_0_COMPAT_OFF=1` (whole layer) or
-`XING4_0_COMPAT_<ITEM>=0` (single item). As PR#39793 merges piece by piece,
-items should be deleted one at a time; once everything is in-tree,
+`XING4_0_COMPAT_<ITEM>=0` (single item). Once everything is in-tree,
 `register()` stands down automatically.
+
+Xing4.1-Preview and Xing4.1-Flash only need native config registration and
+parser aliases; their architectures are normalized to the in-tree MLA + DSA
+architecture so no core SGLang patch is required.
 
 The plugin logs both the tested revision and the running SGLang version when
 it registers, making version drift visible in the server log.
 
 ## Tests
 
-The plugin ships a smoke test (`tests/test_smoke.py`) and parameterised golden
-regressions (`tests/golden/`, comparing canned prompt output against two
-architectural scenarios — pristine upstream SGLang vs. a fully-patched fork).
-Neither requires a GPU or model weights.
+The plugin tests do not require a GPU or model weights. After installing the
+plugin in the test environment, run:
 
 ```bash
-pip install pytest
-python -m pytest tests/ -q
+python -m pytest tests/xing4_0 tests/xing4_1 -q
 ```
+
+The tests cover entry-point discovery, config registration and normalization,
+shared-indexer layer detection, parser registration/extraction, and the
+transitional compat hooks. `tests/golden/` contains scripts for manual A/B
+output comparison against a running server.
 
 ## Project layout
 
 ```
 xing4-sglang-plugin/
-├── src/sglang_xing4_0_plugin/
-│   ├── __init__.py                       # register() entry point
-│   ├── config.py                         # Xing4_0Config
-│   ├── models/
-│   │   ├── __init__.py
-│   │   └── xing4_0.py                    # vendored Xing4_0 model
-│   ├── xing4_0_reasoning_parser.py       # vendored reasoning parser
-│   ├── xing4_0_tool_parser.py            # vendored tool-call parser
-│   └── compat/                           # transitional HookRegistry hooks
-│       ├── __init__.py
-│       ├── arg_groups.py
-│       ├── model_config.py
-│       ├── mhc_pre.py
-│       └── serving.py
-├── tests/
-│   ├── conftest.py
-│   ├── test_smoke.py
-│   ├── test_compat.py
-│   └── golden/
-└── pyproject.toml
++-- src/sglang_xing4_plugin/
+|   +-- __init__.py                  # package metadata only
+|   +-- common/
+|   |   +-- registry.py              # config / model / parser registration helpers
+|   +-- parsers/
+|   |   +-- reasoning.py             # shared Xing4 reasoning detector
+|   |   +-- tool_call.py             # shared Xing4 tool-call detector
+|   +-- xing4_0/
+|   |   +-- __init__.py              # xing4_0 register() entry point
+|   |   +-- config.py                # Xing4_0Config
+|   |   +-- model.py                 # vendored Xing4_0 model
+|   |   +-- compat/                  # transitional HookRegistry hooks
+|   +-- xing4_1/
+|       +-- config.py                # Xing4.1 Preview / Flash configs
+|       +-- preview.py               # Xing4.1-Preview entry point
+|       +-- flash.py                 # Xing4.1-Flash entry point
++-- tests/
+|   +-- conftest.py
+|   +-- xing4_0/
+|   |   +-- test_smoke.py
+|   |   +-- test_compat.py
+|   +-- xing4_1/
+|   |   +-- test_preview.py
+|   |   +-- test_flash.py
+|   +-- golden/
++-- pyproject.toml
 ```
 
 ## License

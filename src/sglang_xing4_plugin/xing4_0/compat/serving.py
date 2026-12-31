@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 
-from sglang_xing4_0_plugin import PARSER_NAME
+from sglang_xing4_plugin.xing4_0 import PARSER_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ _MARKER = "_xing4_0_reasoning_skip_patched"
 
 
 def install() -> list[str]:
-    from sglang_xing4_0_plugin.compat import compat_enabled
+    from sglang_xing4_plugin.xing4_0.compat import compat_enabled
 
     if not compat_enabled(ITEM):
         return []
