@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Tests for the Phase 2 compat layer (sglang_xing4_0_plugin.compat).
+"""Tests for the Phase 2 compat layer (sglang_xing4_plugin.xing4_0.compat).
 
 These tests run against the in-tree fork environment, where every hunk the
 compat layer replicates is already merged. That is the "overlay" mode: the
@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sglang_xing4_0_plugin import compat
+from sglang_xing4_plugin.xing4_0 import compat
 
 # ---------------------------------------------------------------- fixtures
 
@@ -111,7 +111,7 @@ def test_is_deepseek_dsa_xing4_0(installed):
 
 
 def test_deterministic_deepseek_model(installed, overrides_mod, monkeypatch):
-    from sglang_xing4_0_plugin.compat.arg_groups import (
+    from sglang_xing4_plugin.xing4_0.compat.arg_groups import (
         _deterministic_is_deepseek_model_around as around,
     )
 
@@ -141,7 +141,7 @@ def test_deterministic_deepseek_model(installed, overrides_mod, monkeypatch):
 
 
 def test_draft_remap_before_hook(installed):
-    from sglang_xing4_0_plugin.compat.model_config import (
+    from sglang_xing4_plugin.xing4_0.compat.model_config import (
         _config_draft_model_before as before,
     )
 
@@ -174,7 +174,7 @@ def test_draft_remap_before_hook(installed):
 
 def test_derive_model_shapes_fixup(installed):
     from sglang.srt.configs.model_config import AttentionArch
-    from sglang_xing4_0_plugin.compat.model_config import (
+    from sglang_xing4_plugin.xing4_0.compat.model_config import (
         _derive_model_shapes_around as around,
     )
 
@@ -239,7 +239,7 @@ def test_derive_model_shapes_fixup(installed):
 def test_model_hook_disables_deepgemm_prenorm(installed, overrides_mod, monkeypatch):
     from sglang.srt.environ import envs
 
-    from sglang_xing4_0_plugin.compat.arg_groups import (
+    from sglang_xing4_plugin.xing4_0.compat.arg_groups import (
         _handle_model_specific_adjustments_around as around,
     )
 
@@ -270,7 +270,7 @@ def test_model_hook_disables_deepgemm_prenorm(installed, overrides_mod, monkeypa
 
 
 def test_eagle_family_declares_draft_path(installed, overrides_mod, monkeypatch):
-    from sglang_xing4_0_plugin.compat.arg_groups import (
+    from sglang_xing4_plugin.xing4_0.compat.arg_groups import (
         _handle_eagle_family_around as around,
     )
 
@@ -326,7 +326,7 @@ def test_eagle_family_declares_draft_path(installed, overrides_mod, monkeypatch)
 
 def test_mhc_pre_14336_available(installed):
     import sglang.kernels.ops.layernorm.mhc as mhc_mod
-    import sglang_xing4_0_plugin.compat.mhc_pre as compat_mhc
+    import sglang_xing4_plugin.xing4_0.compat.mhc_pre as compat_mhc
 
     # The vendored copy always carries the 14336 splitk branch...
     assert compat_mhc.mhc_pre._xing4_0_plugin_vendored is True
@@ -342,7 +342,7 @@ def test_mhc_pre_14336_available(installed):
         pass
     assert "14336" in live_src or "14336" in inspect.getsource(compat_mhc.mhc_pre)
 
-    # The vendored model must call the effective (possibly replaced) kernel.
-    import sglang_xing4_0_plugin.models.xing4_0 as model_mod
+    # The synced model must call the effective in-tree kernel.
+    import sglang_xing4_plugin.xing4_0.model as model_mod
 
-    assert model_mod._mhc_pre_orig is live
+    assert model_mod._hc_pre_fn is mhc_mod.hc_pre

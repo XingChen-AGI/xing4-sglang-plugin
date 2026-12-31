@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Pytest configuration for sglang_xing4_0_plugin tests.
+"""Pytest configuration for sglang_xing4_plugin tests.
 
 Importing sglang.srt.models pulls in sgl_kernel -> flashinfer, whose JIT
 cubin version check raises on mismatched flashinfer-cubin/flashinfer

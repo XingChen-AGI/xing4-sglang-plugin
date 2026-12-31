@@ -10,10 +10,10 @@ The vendored code originates from sglang PR
 https://github.com/sgl-project/sglang/pull/39793 (branch ``support_xing4_0``).
 Once that PR merges, this plugin stands down automatically.
 
-Note (Phase 2): the in-tree patch also touches ModelConfig internals, arg
-group arch lists, and the mhc_pre splitk kernel; those pieces are carried by
-``sglang_xing4_0_plugin.compat`` hooks until the upstream PR merges. The
-compat layer installs itself at the end of :func:`register` (i.e. only
+Note: the in-tree patch also touches ModelConfig internals, arg group arch
+lists, and the mhc_pre splitk kernel; those pieces are carried by
+``sglang_xing4_plugin.xing4_0.compat`` hooks until the upstream PR merges.
+The compat layer installs itself at the end of :func:`register` (i.e. only
 when not standing down) and is idempotent on top of in-tree builds.
 """
 
@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import logging
 import os
+
+from sglang_xing4_plugin.common import registry
 
 __all__ = [
     "ARCHITECTURE",
@@ -35,10 +37,10 @@ logger = logging.getLogger(__name__)
 
 ARCHITECTURE = "Xing4_0ForCausalLM"
 PARSER_NAME = "xing4_0"
-MODELS_PACKAGE = "sglang_xing4_0_plugin.models"
+MODELS_PACKAGE = __name__
 # support_xing4_0 branch tip == upstream PR sglang-project/sglang#39793 head;
 # the model layer is ported to the 0.5.x stage-boundary API (append_stages).
-TESTED_SGLANG = "aa737beda5 (0.4.x) / 0.5.22"
+TESTED_SGLANG = "1ca3ef10e8 (main)"
 OVERRIDE_ENV = "XING4_0_PLUGIN_OVERRIDE"
 
 _TRUE = frozenset({"1", "true", "yes", "on"})
@@ -50,48 +52,37 @@ def _override_requested() -> bool:
 
 
 def _register_model(overwrite: bool) -> None:
-    """Register the vendored model package with SGLang's ModelRegistry.
-
-    strict=True so a broken vendored import fails loudly at load time
-    instead of silently leaving the architecture unregistered.
-    """
-    from sglang.srt.models.registry import ModelRegistry
-
-    ModelRegistry.register(MODELS_PACKAGE, overwrite=overwrite, strict=True)
+    """Register the vendored model package with SGLang's ModelRegistry."""
+    registry.register_model_package(MODELS_PACKAGE, overwrite=overwrite)
 
 
 def _register_config() -> None:
-    """Expose Xing4_0Config through sglang's config registry."""
-    from sglang.srt.utils.hf_transformers.common import _CONFIG_REGISTRY
+    """Expose Xing4_0Config through SGLang's and AutoConfig's registries."""
+    from sglang_xing4_plugin.xing4_0.config import Xing4_0Config
 
-    from sglang_xing4_0_plugin.config import Xing4_0Config
-
-    _CONFIG_REGISTRY[Xing4_0Config.model_type] = Xing4_0Config
+    registry.register_config(Xing4_0Config.model_type, Xing4_0Config)
 
 
-def _register_reasoning_parser() -> None:
-    from sglang.srt.parser.reasoning_parser import ReasoningParser
+def _register_parsers() -> None:
+    """Register the Xing4_0 reasoning and tool-call parsers."""
+    from sglang_xing4_plugin.parsers.reasoning import Xing4ReasoningDetector
+    from sglang_xing4_plugin.parsers.tool_call import Xing4ToolCallDetector
 
-    from sglang_xing4_0_plugin.xing4_0_reasoning_parser import Xing4_0Detector
-
-    ReasoningParser.DetectorMap[PARSER_NAME] = Xing4_0Detector
-
-
-def _register_tool_parser() -> None:
-    from sglang.srt.function_call.function_call_parser import FunctionCallParser
-
-    from sglang_xing4_0_plugin.xing4_0_tool_parser import Xing4_0Detector
-
-    FunctionCallParser.ToolCallParserEnum[PARSER_NAME] = Xing4_0Detector
+    registry.register_parser_names(
+        (PARSER_NAME,),
+        Xing4ReasoningDetector,
+        Xing4ToolCallDetector,
+        overwrite=True,
+    )
 
 
 def _install_compat() -> None:
-    """Install the transitional compat hooks (see :mod:`sglang_xing4_0_plugin.compat`).
+    """Install the transitional compat hooks.
 
     Only reached when not standing down. Every item is idempotent, so
     installing over an in-tree-aware build (OVERRIDE mode) is safe.
     """
-    from sglang_xing4_0_plugin import compat
+    from sglang_xing4_plugin.xing4_0 import compat
 
     compat.install_all()
 
@@ -103,8 +94,8 @@ def register() -> None:
     in_tree = ARCHITECTURE in ModelRegistry.get_supported_archs()
     if in_tree and not _override_requested():
         logger.info(
-            "sglang-xing4_0-plugin: %s is already supported in tree; standing "
-            "down. Set %s=1 to override with the vendored copy.",
+            "sglang-xing4-plugin[xing4_0]: %s is already supported in tree; "
+            "standing down. Set %s=1 to override with the vendored copy.",
             ARCHITECTURE,
             OVERRIDE_ENV,
         )
@@ -114,11 +105,10 @@ def register() -> None:
     # class instead of raising "already registered".
     _register_model(overwrite=in_tree)
     _register_config()
-    _register_reasoning_parser()
-    _register_tool_parser()
+    _register_parsers()
     _install_compat()
     logger.info(
-        "sglang-xing4_0-plugin: registered %s (models=%s, parser=%s, "
+        "sglang-xing4-plugin[xing4_0]: registered %s (models=%s, parser=%s, "
         "vendored from sglang commit %s)",
         ARCHITECTURE,
         MODELS_PACKAGE,

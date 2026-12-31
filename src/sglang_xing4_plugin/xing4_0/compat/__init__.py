@@ -11,7 +11,7 @@ module-attribute rebind for arch frozensets) that replicate those hunks on a
 pristine sglang. Each item is idempotent, so running on top of an
 in-tree-aware build (e.g. the vendored fork with ``XING4_0_PLUGIN_OVERRIDE=1``)
 is safe. Delete items one by one as PR#39793 merges; when everything is in
-tree, :func:`sglang_xing4_0_plugin.register` stands down and none of this
+tree, :func:`sglang_xing4_plugin.xing4_0.register` stands down and none of this
 runs.
 
 Kill switches (checked once at install time, not per call):
@@ -61,7 +61,7 @@ def install_all() -> list[str]:
         return sorted(_INSTALLED)
 
     installed: list[str] = []
-    from sglang_xing4_0_plugin.compat import arg_groups, mhc_pre, model_config, serving
+    from sglang_xing4_plugin.xing4_0.compat import arg_groups, mhc_pre, model_config, serving
 
     for mod in (arg_groups, model_config, mhc_pre, serving):
         installed.extend(mod.install())
